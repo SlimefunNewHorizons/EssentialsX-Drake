@@ -135,6 +135,27 @@ public abstract class UserData extends PlayerExtension implements IConf {
         stopTransaction();
     }
 
+    private String currentHomeModality() {
+        final Player base = getBase();
+        return base != null && base.isOnline() ? HomeModality.of(base.getWorld()) : null;
+    }
+
+    private String resolveRawHomeKey(final String displayOrRaw, final String modality) {
+        if (modality == null) {
+            return holder.homes().containsKey(displayOrRaw) ? displayOrRaw : null;
+        }
+        final String prefixed = HomeModality.prefix(modality) + displayOrRaw;
+        if (holder.homes().containsKey(prefixed)) {
+            return prefixed;
+        }
+        final LazyLocation direct = holder.homes().get(displayOrRaw);
+        if (direct != null && direct.location() != null
+                && modality.equals(HomeModality.of(direct.location().getWorld()))) {
+            return displayOrRaw;
+        }
+        return null;
+    }
+
     private String getHomeName(String search) {
         if (NumberUtil.isInt(search)) {
             try {
@@ -147,7 +168,11 @@ public abstract class UserData extends PlayerExtension implements IConf {
 
     public Location getHome(final String name) {
         final String search = getHomeName(name);
-        final LazyLocation loc = holder.homes().get(search);
+        final String rawKey = resolveRawHomeKey(search, currentHomeModality());
+        if (rawKey == null) {
+            return null;
+        }
+        final LazyLocation loc = holder.homes().get(rawKey);
         return loc != null ? loc.location() : null;
     }
 
@@ -161,37 +186,52 @@ public abstract class UserData extends PlayerExtension implements IConf {
     }
 
     public Location getHome(final Location world) {
-        if (getHomes().isEmpty()) {
+        final List<String> homes = getHomes();
+        if (homes.isEmpty()) {
             return null;
         }
-        for (final String home : getHomes()) {
-            final Location loc = holder.homes().get(home).location();
+        for (final String home : homes) {
+            final Location loc = getHome(home);
             if (loc != null && world.getWorld() == loc.getWorld()) {
                 return loc;
             }
-
         }
-        return holder.homes().get(getHomes().get(0)).location();
+        return getHome(homes.get(0));
     }
 
     public List<String> getHomes() {
-        return new ArrayList<>(holder.homes().keySet());
+        final String mod = currentHomeModality();
+        if (mod == null) {
+            return new ArrayList<>(holder.homes().keySet());
+        }
+        final List<String> result = new ArrayList<>();
+        for (final Map.Entry<String, LazyLocation> entry : holder.homes().entrySet()) {
+            final LazyLocation lazy = entry.getValue();
+            if (lazy != null && lazy.location() != null && mod.equals(HomeModality.of(lazy.location().getWorld()))) {
+                result.add(HomeModality.stripPrefix(entry.getKey(), mod));
+            }
+        }
+        return result;
     }
 
     public void setHome(String name, final Location loc) {
         //Invalid names will corrupt the yaml
         name = StringUtil.safeString(name);
-        holder.homes().put(name, LazyLocation.fromLocation(loc));
+        final String mod = HomeModality.of(loc != null ? loc.getWorld() : null);
+        final String key = "unknown".equals(mod) ? name : HomeModality.prefix(mod) + name;
+        holder.homes().put(key, LazyLocation.fromLocation(loc));
         config.save();
     }
 
     public void delHome(final String name) throws Exception {
         String search = getHomeName(name);
-        if (!holder.homes().containsKey(search)) {
-            search = StringUtil.safeString(search);
+        final String mod = currentHomeModality();
+        String rawKey = resolveRawHomeKey(search, mod);
+        if (rawKey == null) {
+            rawKey = resolveRawHomeKey(StringUtil.safeString(search), mod);
         }
-        if (holder.homes().containsKey(search)) {
-            holder.homes().remove(search);
+        if (rawKey != null && holder.homes().containsKey(rawKey)) {
+            holder.homes().remove(rawKey);
             config.save();
         } else {
             throw new TranslatableException("invalidHome", search);
@@ -199,9 +239,13 @@ public abstract class UserData extends PlayerExtension implements IConf {
     }
 
     public void renameHome(final String name, final String newName) throws Exception {
-        final LazyLocation location = holder.homes().remove(name);
+        final String mod = currentHomeModality();
+        final String rawKey = resolveRawHomeKey(name, mod);
+        final LazyLocation location = rawKey != null ? holder.homes().remove(rawKey) : null;
         if (location != null) {
-            holder.homes().put(StringUtil.safeString(newName), location);
+            final String safeNew = StringUtil.safeString(newName);
+            final String targetKey = mod != null ? HomeModality.prefix(mod) + safeNew : safeNew;
+            holder.homes().put(targetKey, location);
             config.save();
         } else {
             throw new TranslatableException("invalidHome", name);
