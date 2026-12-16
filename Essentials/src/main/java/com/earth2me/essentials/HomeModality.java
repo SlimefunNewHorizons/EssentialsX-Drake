@@ -19,6 +19,7 @@ public final class HomeModality {
         if (w.startsWith("oneblock_world")) return "oneblock";
         if (w.startsWith("bskyblock_world")) return "skyblock";
         if (w.startsWith("onechunk_world")) return "onechunk";
+        if (w.startsWith("towny")) return "towny";
         if (w.startsWith("laboratorio") || w.startsWith("world_lab")) return "laboratorio";
         if (w.equals("spawnwarps")) return "lobby";
         if (w.equals("world") || w.equals("overworld")
